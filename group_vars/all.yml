@@ -1,0 +1,17 @@
+---
+# 모든 노드에 해당하는 값. 플레이북 옆의 group_vars/ 는 어떤 인벤토리를 쓰든 읽힌다.
+# 처음에는 비워 둔다: 기대값이 없으면 전 항목이 기록(INFO)만 되고, remediate.yml 은 아무것도 바꾸지 않는다.
+# 적는 법은 examples/group_vars/all.yml 을 본다. 그룹별 값은 group_vars/<그룹 이름>.yml 로 둔다.
+
+# precheck_dc: ""
+# precheck_if_public: ""
+# precheck_if_private: ""
+# precheck_os_disk: auto          # 디스크 이름 셋은 auto 가 기본이다 (노드에서 찾는다)
+
+# 점검과 적용이 같이 읽는 값. 여기에 적으면 remediate.yml 이 노드에 실제로 넣는다.
+# node_sysctl: {}
+# node_kernel_modules: []
+# node_packages: []
+
+# 항목별 기대값
+# precheck_expect: {}

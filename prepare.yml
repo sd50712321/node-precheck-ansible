@@ -1,0 +1,11 @@
+---
+# 준비 (노드를 바꾼다: 점검 도구 패키지를 깐다). 점검 전에 한 번 돌린다. 안 돌려도 점검은 된다.
+#   ansible-playbook prepare.yml --check   # 무엇이 깔릴지만 본다
+#   ansible-playbook prepare.yml
+# 도구가 없는 노드에서는 그 도구에 기대는 항목이 NA 로 나오고, 없는 도구는 base.tools_missing 에 적힌다.
+- name: 점검 도구 준비
+  hosts: "{{ precheck_hosts | default('all') }}"
+  gather_facts: false
+  become: true
+  roles:
+    - role: precheck_tools

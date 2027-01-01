@@ -1,0 +1,45 @@
+---
+# 점검 role 이 같이 쓰는 기본값. 실제 값은 group_vars/ 에서 덮어쓴다.
+
+# 기대값. 키는 항목 id, 값은 연산자 하나짜리 사전. 없는 항목은 기록만 한다(INFO).
+# 같은 id 가 여러 곳에 있으면 host > group > 공통 순으로 이긴다.
+precheck_expect: {}          # 공통      (group_vars/all.yml)
+precheck_expect_group: {}    # 그룹별    (group_vars/<그룹>.yml)
+precheck_expect_host: {}     # 노드별    (host_vars/<노드>.yml)
+
+# 일부 항목만 돌릴 때: id 또는 id 앞부분. 쉼표로 여럿. 예) -e precheck_only=os.sysctl,disk.fs
+precheck_only: []
+
+# true: 영역마다 접속 한 번 (기본). false: 항목마다 따로 (화면에 항목이 하나씩 보인다).
+precheck_batch: true
+
+# 항목 하나에 주는 시간(초). 넘으면 NA.
+precheck_cmd_timeout: 30
+
+# 노드마다 다른 이름들
+precheck_dc: ""
+precheck_if_public: ""
+precheck_if_private: ""
+# 디스크 이름. auto 면 노드에서 찾는다 (/ 를 받치는 디스크가 OS 디스크, 나머지가 데이터 디스크).
+# 이름은 노드마다 다를 수 있으니 되도록 auto 로 둔다. 직접 적으면 그 값을 쓴다.
+precheck_os_disk: auto           # 예) sda
+precheck_data_disks: auto        # 예) [sdb, sdc]   데이터 디스크가 없으면 []
+precheck_data_mounts: auto       # 예) [/data]
+
+# 경로 MTU 를 재 볼 상대. 기본은 같은 실행에 들어온 다른 노드의 ansible_host.
+precheck_peers: "{{ ansible_play_hosts_all | difference([inventory_hostname]) | map('extract', hostvars, 'ansible_host') | select('defined') | list }}"
+
+# 클러스터가 써야 해서 비어 있어야 하는 포트
+precheck_free_ports: [6443, 2379, 2380, 10250, 10257, 10259, 10256]
+
+# 점검 role 과 적용 role 이 같이 읽는 값 (한 곳에만 적는다)
+node_sysctl: {}
+node_kernel_modules: []
+node_packages: []
+
+# 점검에만 쓰는 도구. prepare.yml 이 깔고, 없는 것은 base.tools_missing 항목에 적힌다.
+# 이름은 RHEL 계열 패키지 이름이다. 하나씩 깔고, 리포에 없는 것은 건너뛰고 알린다.
+# storcli 는 제조사 도구라 OS 기본 리포에는 없다. 사내 리포에 있으면 깔리고 없으면 건너뛴다.
+precheck_tools: [nvme-cli, ipmitool, ethtool, pciutils, dmidecode, storcli]
+precheck_tools_extra: []         # 더 깔 것
+precheck_tools_lldpd: false      # true 면 lldpd 를 깔고 띄운다

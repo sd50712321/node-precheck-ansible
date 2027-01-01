@@ -1,0 +1,33 @@
+---
+# 점검에만 쓰는 도구를 깐다. 클러스터가 필요로 하는 패키지(node_packages)와 섞지 않는다.
+# 하나씩 깐다. 리포에 없는 것이 하나 있어도 나머지는 깔리게 하려는 것이다 (한 번에 넘기면 dnf 가 전부 실패한다).
+- name: 점검 도구 설치
+  ansible.builtin.dnf:
+    name: "{{ item }}"
+    state: present
+  loop: "{{ precheck_tools + precheck_tools_extra }}"
+  register: _precheck_tools_install
+  failed_when: false
+
+- name: 못 깐 도구 알리기
+  vars:
+    _bad: "{{ _precheck_tools_install.results | default([]) | selectattr('failed', 'defined') | selectattr('failed') | map(attribute='item') | list + (_precheck_tools_install.results | default([]) | selectattr('rc', 'defined') | rejectattr('rc', 'eq', 0) | map(attribute='item') | list) }}"
+  ansible.builtin.debug:
+    msg: "못 깐 도구: {{ _bad | unique | join(', ') }} (리포에 없거나 리포에 닿지 않는다)"
+  when: _bad | unique | length > 0
+
+# lldpd 는 깔기만 해서는 값이 안 나온다. 데몬이 떠서 스위치와 LLDP 를 주고받아야 한다.
+# 서비스를 하나 더 띄우는 일이라 기본은 끈다.
+- name: lldpd 설치와 기동 (net.switch_port 용)
+  when: precheck_tools_lldpd | bool
+  block:
+    - name: lldpd 설치
+      ansible.builtin.dnf:
+        name: lldpd
+        state: present
+
+    - name: lldpd 기동
+      ansible.builtin.systemd_service:
+        name: lldpd
+        state: started
+        enabled: true

@@ -1,0 +1,12 @@
+---
+# 워커에만 해당하는 값 (예시). 쓸 때는 group_vars/<인벤토리의 그룹 이름>.yml 로 둔다.
+# 디스크 이름은 적지 않으면 노드에서 찾는다 (auto). 못박으려면 아래처럼 적는다.
+# precheck_data_disks: [sdb, sdc]
+# precheck_data_mounts: [/data]
+
+# 그룹별 기대값은 precheck_expect_group 에 적는다 (all.yml 의 precheck_expect 위에 덮인다).
+precheck_expect_group:
+  cpu.total: {ge: 16}
+  mem.total_gb: {ge: 60}
+  disk.fs: {all_eq: xfs}
+  disk.data_size_kinds: {eq: 1}

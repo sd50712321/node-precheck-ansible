@@ -1,0 +1,7 @@
+---
+# remediate.yml 이 쓰는 컬렉션. precheck.yml 과 prepare.yml 은 ansible-core 만으로 돈다.
+#   ansible-galaxy collection install -r collections/requirements.yml
+# AWX 는 프로젝트를 동기화할 때 이 파일을 읽어 설치한다.
+collections:
+  - name: ansible.posix
+  - name: community.general

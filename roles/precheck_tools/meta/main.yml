@@ -1,0 +1,4 @@
+---
+# precheck_tools 목록의 기본값을 precheck_common/defaults 에서 읽는다 (한 곳에만 적는다).
+dependencies:
+  - role: precheck_common

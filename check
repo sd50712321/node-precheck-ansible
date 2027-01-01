@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# 짧게 돌리기. 값을 화면에 찍고, FAIL 이 있어도 실패로 끝내지 않는다 (조회용).
+#   ./check                  전부
+#   ./check compute          영역 하나 (base, compute, disk, os, network)
+#   ./check compute wk1      노드 한 대만
+#   ./check cpu.model        항목 하나 (쉼표로 여럿)
+#   ./check disk.nvme wk1,wk2
+set -eu
+cd "$(dirname "$0")"
+what="${1:-}"; limit="${2:-}"
+args=(-e precheck_show=true -e precheck_fail_on_fail=false)
+case "$what" in
+  "") ;;
+  base|compute|disk|os|network) args+=(--tags "$what") ;;
+  *.*) args+=(-e "precheck_only=$what") ;;
+  *) echo "모르는 이름: $what (영역: base compute disk os network, 또는 항목 id)" >&2; exit 2 ;;
+esac
+[ -n "$limit" ] && args+=(--limit "$limit")
+exec ansible-playbook precheck.yml "${args[@]}"
