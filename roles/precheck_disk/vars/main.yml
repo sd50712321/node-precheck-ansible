@@ -33,6 +33,21 @@ precheck_disk_items:
     cmd: |-
       lsblk -lsno NAME,TYPE "$(findmnt -no SOURCE /)" | awk '$2=="disk"' | wc -l
 
+  - id: disk.os_type
+    name: OS disk type (OS 가 보는 종류. RAID 컨트롤러 뒤의 실제 드라이브 종류는 disk.raid.pd)
+    kind: A
+    sym: true
+    na: 디스크 없음 (precheck_os_disk 확인)
+    value: |-
+      {% set f = (ansible_facts.devices | default({})).get(precheck_os_disk, {}) %}{{ (('nvme' if precheck_os_disk.startswith('nvme') else 'ssd' if f.get('rotational') == '0' else 'hdd') ~ ' ' ~ (f.get('model') or '')) | trim if f else '' }}
+
+  - id: disk.os_raid
+    name: OS disk raid (소프트웨어 RAID. 하드웨어 RAID 레벨은 disk.raid.vd)
+    kind: A
+    sym: true
+    cmd: |-
+      lsblk -lsno NAME,TYPE "$(findmnt -no SOURCE /)" | awk '$2 ~ /^raid/{print $2}' | sort -u | paste -sd, | grep . || echo md없음
+
   - id: disk.data_raid
     name: data disk raid (소프트웨어 RAID)
     kind: A
@@ -230,8 +245,8 @@ precheck_disk_items:
     cmd: |-
       {{ _storcli }} "$s" /call show | awk -F' = ' '$1=="Controller"{c=$2} $1=="FW Version"{printf "c%s=%s ", c, $2}' | grep .
 
-  - id: disk.await_util
-    name: await ms / io utilization % (1초)
+  - id: disk.await_ms
+    name: await ms (1초)
     kind: C
     cmd: |-
       python3 - <<'PY'
@@ -245,7 +260,25 @@ precheck_disk_items:
               out[f[2]] = (int(f[3]) + int(f[7]), int(f[6]) + int(f[10]), int(f[12]))
           return out
       a = snap(); time.sleep(1); b = snap()
-      print(' '.join('%s=%.1fms/%.0f%%' % (d, (b[d][1] - a[d][1]) / max(b[d][0] - a[d][0], 1), (b[d][2] - a[d][2]) / 10) for d in sorted(b) if d in a))
+      print(' '.join('%s=%.1f' % (d, (b[d][1] - a[d][1]) / max(b[d][0] - a[d][0], 1)) for d in sorted(b) if d in a))
+      PY
+
+  - id: disk.io_util
+    name: 디스크 io utilization % (1초)
+    kind: C
+    cmd: |-
+      python3 - <<'PY'
+      import time
+      def snap():
+          out = {}
+          for line in open('/proc/diskstats'):
+              f = line.split()
+              if f[2].startswith(('loop', 'dm-', 'sr', 'zram')) or f[2][-1].isdigit() and not f[2].startswith('nvme'):
+                  continue
+              out[f[2]] = int(f[12])
+          return out
+      a = snap(); time.sleep(1); b = snap()
+      print(' '.join('%s=%.0f' % (d, (b[d] - a[d]) / 10) for d in sorted(b) if d in a))
       PY
 
   - id: disk.mount_opts

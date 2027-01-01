@@ -149,13 +149,16 @@ ansible-playbook precheck.yml --tags base --limit wk1 -e precheck_show=true -e p
 
 영역 태그는 `base`, `compute`, `disk`, `os`, `network` 다섯 개다.
 
-결과는 `out/` 에 세 개가 생긴다 (`precheck_out_dir` 로 바꾼다).
+결과는 `out/` 에 네 개가 생긴다 (`precheck_out_dir` 로 바꾼다).
 
 | 파일 | 모양 | 쓰임 |
 |---|---|---|
+| `precheck-sheet.csv` | 노드 한 대가 한 줄. 열 이름과 순서가 점검 시트와 같다 | 점검 시트에 그대로 붙이기 |
 | `precheck-wide.csv` | 노드 한 대가 한 줄, 항목 하나가 한 열 | 스프레드시트에 붙여 노드끼리 비교 |
 | `precheck-long.csv` | 노드와 항목마다 한 줄 (판정, 기대값, 실제값) | FAIL 만 걸러 보기 |
 | `precheck.json` | 원본 | 다른 도구에서 읽기 |
+
+시트의 열 이름과 순서는 `roles/precheck_report/defaults/main.yml` 의 `precheck_sheet_columns` 에 있다. 시트의 한 열에 항목 여럿이 들어가면 한 칸에 ` / ` 로 이어 적고, 시트에 없는 항목은 id 를 열 이름으로 맨 뒤에 붙는다. 화면 출력과 나머지 파일의 항목 순서도 이 목록을 따른다.
 
 판정은 네 가지다.
 
