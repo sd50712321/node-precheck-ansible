@@ -21,7 +21,7 @@
   block:
     - name: 전 노드 결과 모으기
       ansible.builtin.set_fact:
-        _all: "{{ dict(ansible_play_hosts_all | zip(ansible_play_hosts_all | map('extract', hostvars) | map(attribute='precheck_results', default=[]))) }}"
+        _all: "{{ dict(ansible_play_hosts_all | zip(ansible_play_hosts_all | map('extract', hostvars) | map(attribute='precheck_results', default=[]))) | precheck_order(precheck_sheet_columns) }}"
         _grp: "{{ dict(ansible_play_hosts_all | zip(ansible_play_hosts_all | map('extract', hostvars) | map(attribute='_precheck_group', default='?'))) }}"
 
     - name: 노드 간 비교 (대칭성)
@@ -46,6 +46,13 @@
       ansible.builtin.copy:
         content: "{{ _all | precheck_csv_wide }}"
         dest: "{{ precheck_out_dir }}/precheck-wide.csv"
+        mode: "0644"
+      changed_when: false   # 결과 파일은 실행하는 쪽에 쓴다. 노드를 바꾼 것이 아니다
+
+    - name: 점검 시트와 같은 열 이름과 순서 (노드 한 줄)
+      ansible.builtin.copy:
+        content: "{{ _all | precheck_csv_sheet(_cross, _grp, precheck_sheet_columns) }}"
+        dest: "{{ precheck_out_dir }}/precheck-sheet.csv"
         mode: "0644"
       changed_when: false   # 결과 파일은 실행하는 쪽에 쓴다. 노드를 바꾼 것이 아니다
 

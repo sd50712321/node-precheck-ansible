@@ -47,7 +47,7 @@ precheck_compute_items:
     name: governor
     kind: B
     cmd: |-
-      cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor 2>/dev/null | sort -u | paste -sd, | grep . || echo cpufreq없음
+      cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor 2>/dev/null | sort -u | paste -sd, | grep . || grep -oE '(cpufreq\.default_)?governor=[^ ]+' /proc/cmdline | cut -d= -f2 | sed 's/$/(cmdline)/' | grep . || echo cpufreq없음
 
   - id: cpu.tuned
     name: tuned 프로파일

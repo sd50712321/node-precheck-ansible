@@ -8,3 +8,158 @@ precheck_group_order: [kube_control_plane, kube_node, etcd]
 precheck_group: "{{ (precheck_group_order | intersect(group_names) + group_names + ['all']) | first }}"
 # 읽은 값을 화면에도 찍을지. 기본은 노드가 10대 이하일 때만 찍는다. 많으면 파일을 본다.
 precheck_show: "{{ ansible_play_hosts_all | length <= 10 }}"
+
+# 점검 시트의 열. 위에서 아래가 시트의 왼쪽에서 오른쪽이다. precheck-sheet.csv 의 열 이름과 순서가 되고,
+# 화면 출력과 다른 결과 파일도 이 순서를 따른다. 열 이름을 시트에 맞추려면 name 만 고친다.
+# ids 가 여럿이면 한 칸에 " / " 로 이어 적는다. @host 는 인벤토리 이름, @sym:<id> 는 그 항목의 그룹 안 비교 결과다.
+# 여기 없는 항목은 id 를 열 이름으로 맨 뒤에 붙는다.
+precheck_sheet_columns:
+  - {name: "노드", ids: ["@host"]}
+  - {name: "hostname", ids: ["base.hostname"]}
+  - {name: "역할", ids: ["base.role"]}
+  - {name: "public ip", ids: ["base.ip_public"]}
+  - {name: "private ip", ids: ["base.ip_private"]}
+  - {name: "mgmt ip", ids: ["base.ip_mgmt"]}
+  - {name: "dc", ids: ["base.dc"]}
+  - {name: "제조사", ids: ["base.vendor"]}
+  - {name: "model", ids: ["base.model"]}
+  - {name: "os", ids: ["base.os"]}
+  - {name: "kernel", ids: ["base.kernel"]}
+  - {name: "계정/uid", ids: ["base.accounts"]}
+  - {name: "전원 이중화", ids: ["base.psu_redundancy"]}
+  - {name: "전원/센서", ids: ["base.sensors_bad"]}
+  - {name: "bmc fw", ids: ["base.bmc_fw"]}
+  - {name: "bmc/ipmi 접속", ids: ["base.bmc_reach"]}
+  - {name: "cpu model", ids: ["cpu.model"]}
+  - {name: "socket", ids: ["cpu.sockets"]}
+  - {name: "core/socket", ids: ["cpu.cores_per_socket"]}
+  - {name: "thread/core", ids: ["cpu.threads_per_core"]}
+  - {name: "total core", ids: ["cpu.total"]}
+  - {name: "numa", ids: ["cpu.numa"]}
+  - {name: "governor", ids: ["cpu.governor"]}
+  - {name: "tuned", ids: ["cpu.tuned"]}
+  - {name: "mem gb", ids: ["mem.total_gb"]}
+  - {name: "dimm", ids: ["mem.dimm"]}
+  - {name: "vm 여부", ids: ["sys.virt"]}
+  - {name: "load_1", ids: ["sys.load1"]}
+  - {name: "uptime", ids: ["sys.uptime_days"]}
+  - {name: "cpu %", ids: ["cpu.used_pct"]}
+  - {name: "mem used %", ids: ["mem.used_pct"]}
+  - {name: "노드 간 대칭성", ids: ["@sym:cpu.flags"]}
+  - {name: "메모리 에러", ids: ["mem.errors"]}
+  - {name: "OS disk 용량", ids: ["disk.os_size"]}
+  - {name: "OS disk 수량", ids: ["disk.os_count"]}
+  - {name: "OS disk type", ids: ["disk.os_type"]}
+  - {name: "OS disk raid", ids: ["disk.os_raid"]}
+  - {name: "data disk 용량", ids: ["disk.data_size"]}
+  - {name: "data disk 수량", ids: ["disk.data_count"]}
+  - {name: "data disk type", ids: ["disk.data_type"]}
+  - {name: "data disk raid", ids: ["disk.data_raid"]}
+  - {name: "filesystem", ids: ["disk.fs"]}
+  - {name: "disk free", ids: ["disk.free_pct"]}
+  - {name: "critical_warning", ids: ["disk.nvme.critical_warning"]}
+  - {name: "media_errors", ids: ["disk.nvme.media_errors"]}
+  - {name: "percentage_used", ids: ["disk.nvme.percentage_used"]}
+  - {name: "temp", ids: ["disk.nvme.temperature_k"]}
+  - {name: "available_spare", ids: ["disk.nvme.available_spare"]}
+  - {name: "nvme model/fw", ids: ["disk.nvme.model_fw"]}
+  - {name: "scheduler", ids: ["disk.scheduler"]}
+  - {name: "xfs max_retries", ids: ["disk.xfs_max_retries"]}
+  - {name: "partition scheme", ids: ["disk.partition_scheme"]}
+  - {name: "partition 잔존", ids: ["disk.leftover"]}
+  - {name: "fstab uuid", ids: ["disk.fstab_devname"]}
+  - {name: "raid fw", ids: ["disk.raid_fw"]}
+  - {name: "raid/hba model", ids: ["disk.hba_model"]}
+  - {name: "data_units_written", ids: ["disk.nvme.data_units_written"]}
+  - {name: "await ms", ids: ["disk.await_ms"]}
+  - {name: "디스크 io utilization", ids: ["disk.io_util"]}
+  - {name: "마운트 옵션", ids: ["disk.mount_opts"]}
+  - {name: "by-path 존재", ids: ["disk.by_path"]}
+  - {name: "드라이브 용량 균등성", ids: ["disk.data_size_kinds"]}
+  - {name: "SELinux", ids: ["os.selinux"]}
+  - {name: "swap", ids: ["os.swap_mb"]}
+  - {name: "firewalld", ids: ["os.firewalld"]}
+  - {name: "chrony", ids: ["os.chrony_synced", "os.chrony_sources"]}
+  - {name: "timezone", ids: ["os.timezone"]}
+  - {name: "thp", ids: ["os.thp"]}
+  - {name: "swappiness", ids: ["os.sysctl.vm.swappiness"]}
+  - {name: "dirty_ratio", ids: ["os.sysctl.vm.dirty_ratio"]}
+  - {name: "max_map_count", ids: ["os.sysctl.vm.max_map_count"]}
+  - {name: "netdev_max_backlog", ids: ["os.sysctl.net.core.netdev_max_backlog"]}
+  - {name: "somaxconn", ids: ["os.sysctl.net.core.somaxconn"]}
+  - {name: "br_netfilter", ids: ["os.br_netfilter"]}
+  - {name: "ip_forward", ids: ["os.sysctl.net.ipv4.ip_forward"]}
+  - {name: "rp_filter", ids: ["os.sysctl.net.ipv4.conf.all.rp_filter", "os.sysctl.net.ipv4.conf.default.rp_filter"]}
+  - {name: "conntrack count/max", ids: ["os.conntrack"]}
+  - {name: "ulimit nofile", ids: ["os.nofile"]}
+  - {name: "auditd", ids: ["os.auditd"]}
+  - {name: "falcon-sensor", ids: ["os.falcon"]}
+  - {name: "updatedb", ids: ["os.updatedb"]}
+  - {name: "clamav", ids: ["os.clamav"]}
+  - {name: "sysctl.d 파일", ids: ["os.sysctl_files"]}
+  - {name: "gc_thresh", ids: ["os.sysctl.net.ipv4.neigh.default.gc_thresh1", "os.sysctl.net.ipv4.neigh.default.gc_thresh2", "os.sysctl.net.ipv4.neigh.default.gc_thresh3"]}
+  - {name: "bbr/qdisc", ids: ["os.sysctl.net.ipv4.tcp_congestion_control", "os.sysctl.net.core.default_qdisc"]}
+  - {name: "소켓버퍼", ids: ["os.sysctl.net.core.rmem_max", "os.sysctl.net.core.wmem_max", "os.sysctl.net.ipv4.tcp_rmem", "os.sysctl.net.ipv4.tcp_wmem"]}
+  - {name: "fd/entropy", ids: ["os.fd", "os.entropy"]}
+  - {name: "ssh 보안", ids: ["os.ssh"]}
+  - {name: "리포 접근", ids: ["os.repo_reach"]}
+  - {name: "bios/iommu", ids: ["os.iommu_groups"]}
+  - {name: "iscsi-initiator-utils", ids: ["os.pkg.iscsi"]}
+  - {name: "nfs-utils", ids: ["os.pkg.nfs"]}
+  - {name: "python3", ids: ["os.python3"]}
+  - {name: "containerd", ids: ["os.containerd"]}
+  - {name: "필수 커널 모듈", ids: ["os.modules_missing", "os.modules_unavailable"]}
+  - {name: "필수 패키지", ids: ["os.pkgs_missing"]}
+  - {name: "boot parameter", ids: ["os.cmdline"]}
+  - {name: "UEFI boot", ids: ["os.boot_mode"]}
+  - {name: "eBPF/BTF", ids: ["os.btf"]}
+  - {name: "cgroup v2", ids: ["os.cgroup"]}
+  - {name: "overcommit rss", ids: ["os.sysctl.vm.overcommit_ratio"]}
+  - {name: "icmp_echo_ignore_broadcasts", ids: ["os.sysctl.net.ipv4.icmp_echo_ignore_broadcasts"]}
+  - {name: "syncookies", ids: ["os.sysctl.net.ipv4.tcp_syncookies"]}
+  - {name: "sched_autogroup", ids: ["os.sysctl.kernel.sched_autogroup_enabled"]}
+  - {name: "accept_source_route", ids: ["os.sysctl.net.ipv4.conf.all.accept_source_route"]}
+  - {name: "redirects", ids: ["os.sysctl.net.ipv4.conf.all.accept_redirects", "os.sysctl.net.ipv4.conf.all.send_redirects"]}
+  - {name: "tcp_tw_reuse", ids: ["os.sysctl.net.ipv4.tcp_tw_reuse"]}
+  - {name: "tcp_fin_timeout", ids: ["os.sysctl.net.ipv4.tcp_fin_timeout"]}
+  - {name: "tcp_mtu_probing", ids: ["os.sysctl.net.ipv4.tcp_mtu_probing"]}
+  - {name: "ip_local_port_range", ids: ["os.sysctl.net.ipv4.ip_local_port_range"]}
+  - {name: "tcp_max_syn_backlog", ids: ["os.sysctl.net.ipv4.tcp_max_syn_backlog"]}
+  - {name: "dirty_background_ratio", ids: ["os.sysctl.vm.dirty_background_ratio"]}
+  - {name: "overcommit_memory", ids: ["os.sysctl.vm.overcommit_memory"]}
+  - {name: "inotify instances", ids: ["os.sysctl.fs.inotify.max_user_instances"]}
+  - {name: "inotify watches", ids: ["os.sysctl.fs.inotify.max_user_watches"]}
+  - {name: "tcp_max_tw_buckets", ids: ["os.sysctl.net.ipv4.tcp_max_tw_buckets"]}
+  - {name: "public 구성", ids: ["net.public.config"]}
+  - {name: "public mtu", ids: ["net.public.mtu"]}
+  - {name: "private 구성", ids: ["net.private.config"]}
+  - {name: "private mtu", ids: ["net.private.mtu"]}
+  - {name: "bonding", ids: ["net.bonds"]}
+  - {name: "public 멤버", ids: ["net.public.members"]}
+  - {name: "private 멤버", ids: ["net.private.members"]}
+  - {name: "rx/tx 큐", ids: ["net.queues"]}
+  - {name: "ring buffer", ids: ["net.ring"]}
+  - {name: "gro/gso", ids: ["net.offload"]}
+  - {name: "speed", ids: ["net.speed"]}
+  - {name: "nic model", ids: ["net.nic_model"]}
+  - {name: "nic fw", ids: ["net.nic_fw"]}
+  - {name: "rx/tx err, drop", ids: ["net.err_drop"]}
+  - {name: "tcp retrans %", ids: ["net.tcp_retrans_pct"]}
+  - {name: "bond_links_down", ids: ["net.bond_links_down"]}
+  - {name: "ecmp hash", ids: ["net.ecmp_hash"]}
+  - {name: "default gw", ids: ["net.default_gw"]}
+  - {name: "포트 매핑", ids: ["net.switch_port"]}
+  - {name: "tcp 상태 분포", ids: ["net.tcp_states"]}
+  - {name: "nameserver", ids: ["net.nameserver"]}
+  - {name: "점유 포트", ids: ["net.ports_taken"]}
+  - {name: "경로 mtu", ids: ["net.path_mtu"]}
+  - {name: "nfs 미사용", ids: ["net.nfs_mounts"]}
+  - {name: "nic driver 허용", ids: ["net.nic_driver"]}
+  - {name: "nic crc", ids: ["net.crc"]}
+  - {name: "nm profile drift", ids: ["net.nm_inactive_profiles"]}
+  - {name: "nm cni 격리", ids: ["net.nm_unmanaged"]}
+  - {name: "routing table", ids: ["net.routes"]}
+  - {name: "vlan/ip", ids: ["net.vlan"]}
+  - {name: "bond hash policy", ids: ["net.bond_hash"]}
+  - {name: "lacp timer", ids: ["net.lacp_rate"]}
+  - {name: "lacp negotiation", ids: ["net.lacp_partner"]}

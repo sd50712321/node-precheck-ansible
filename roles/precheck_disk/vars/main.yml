@@ -6,8 +6,11 @@ _dd: |-
   {{ precheck_data_disks | join(' ') }}
 _dm: |-
   {{ precheck_data_mounts | join(' ') }}
+# storcli 를 찾는 앞부분. rpm 은 /opt/MegaRAID/storcli/storcli64 에 깔리고 PATH 에는 안 들어간다.
+_storcli: |-
+  s=$(command -v storcli || command -v storcli64 || ls /opt/MegaRAID/storcli/storcli64 /opt/MegaRAID/storcli/storcli 2>/dev/null | head -1); [ -n "$s" ] || { echo "@NA 도구 없음: storcli (PATH 와 /opt/MegaRAID/storcli 에 없음)"; exit 0; };
 _nvme_smart: |-
-  ls /dev/nvme[0-9]*n1 >/dev/null 2>&1 || { echo nvme없음; exit 0; }; command -v nvme >/dev/null 2>&1 || { echo "@NA 도구 없음: nvme"; exit 0; }; n=0; for d in /dev/nvme[0-9]*n1; do [ -e "$d" ] || continue; n=1; printf "%s=%s " "${d##*/}" "$(nvme smart-log "$d" -o json | python3 -c 'import json,sys; print(json.load(sys.stdin)["FIELD"])')"; done; [ $n = 1 ]
+  ls /dev/nvme[0-9]*n1 >/dev/null 2>&1 || { grep -qsE 'megaraid|mpt3sas|mpi3mr|smartpqi|aacraid' /sys/class/scsi_host/host*/proc_name && echo "@NA 디스크가 RAID 컨트롤러 뒤에 있어 nvme 명령으로 못 읽음 (disk.raid.* 항목을 본다)" || echo nvme없음; exit 0; }; command -v nvme >/dev/null 2>&1 || { echo "@NA 도구 없음: nvme"; exit 0; }; n=0; for d in /dev/nvme[0-9]*n1; do [ -e "$d" ] || continue; n=1; printf "%s=%s " "${d##*/}" "$(nvme smart-log "$d" -o json | python3 -c 'import json,sys; print(json.load(sys.stdin)["FIELD"])')"; done; [ $n = 1 ]
 precheck_disk_items:
   - id: disk.layout
     name: 디스크 구분 (이 실행이 본 OS 디스크, 데이터 디스크, 데이터 마운트)
@@ -16,12 +19,12 @@ precheck_disk_items:
       os={{ precheck_os_disk }} data={{ precheck_data_disks | join(',') or '없음' }} mnt={{ precheck_data_mounts | join(',') or '없음' }}
 
   - id: disk.os_size
-    name: OS disk 용량
+    name: OS disk 용량 (10진 단위. 스펙 표기와 같다)
     kind: B
     sym: true
     na: OS 디스크를 찾지 못함 (precheck_os_disk 확인)
     value: |-
-      {{ (ansible_facts.devices | default({})).get(precheck_os_disk, {}).get('size', '') }}
+      {% set f = (ansible_facts.devices | default({})).get(precheck_os_disk, {}) %}{% set b = (f.get('sectors', 0) | int) * (f.get('sectorsize', 512) | int) %}{{ ('%.2fTB' | format(b / 1e12)) if b >= 1e12 else ('%dGB' | format((b / 1e9) | round | int)) if b > 0 else '' }}
 
   - id: disk.os_count
     name: OS disk 수량 (/ 를 받치는 디스크 수)
@@ -29,6 +32,21 @@ precheck_disk_items:
     sym: true
     cmd: |-
       lsblk -lsno NAME,TYPE "$(findmnt -no SOURCE /)" | awk '$2=="disk"' | wc -l
+
+  - id: disk.os_type
+    name: OS disk type (OS 가 보는 종류. RAID 컨트롤러 뒤의 실제 드라이브 종류는 disk.raid.pd)
+    kind: A
+    sym: true
+    na: 디스크 없음 (precheck_os_disk 확인)
+    value: |-
+      {% set f = (ansible_facts.devices | default({})).get(precheck_os_disk, {}) %}{{ (('nvme' if precheck_os_disk.startswith('nvme') else 'ssd' if f.get('rotational') == '0' else 'hdd') ~ ' ' ~ (f.get('model') or '')) | trim if f else '' }}
+
+  - id: disk.os_raid
+    name: OS disk raid (소프트웨어 RAID. 하드웨어 RAID 레벨은 disk.raid.vd)
+    kind: A
+    sym: true
+    cmd: |-
+      lsblk -lsno NAME,TYPE "$(findmnt -no SOURCE /)" | awk '$2 ~ /^raid/{print $2}' | sort -u | paste -sd, | grep . || echo md없음
 
   - id: disk.data_raid
     name: data disk raid (소프트웨어 RAID)
@@ -41,7 +59,14 @@ precheck_disk_items:
     kind: B
     na: 데이터 디스크 없음
     value: |-
-      {% for d in precheck_data_disks %}{{ d }}={{ ((ansible_facts.devices | default({})).get(d, {}).get('size', '?')) | replace(' ', '') }} {% endfor %}
+      {% for d in precheck_data_disks %}{% set f = (ansible_facts.devices | default({})).get(d, {}) %}{{ d }}={% set b = (f.get('sectors', 0) | int) * (f.get('sectorsize', 512) | int) %}{{ ('%.2fTB' | format(b / 1e12)) if b >= 1e12 else ('%dGB' | format((b / 1e9) | round | int)) if b > 0 else '' }} {% endfor %}
+
+  - id: disk.data_count
+    name: data disk 수량 (OS 가 보는 디스크 수)
+    kind: B
+    sym: true
+    value: |-
+      {{ precheck_data_disks | length }}
 
   - id: disk.data_type
     name: data disk type
@@ -58,11 +83,11 @@ precheck_disk_items:
     value: |-
       {% for m in precheck_data_mounts %}{% set f = ansible_facts.mounts | default([]) | selectattr('mount', 'eq', m) | first | default({}) %}{{ m }}={{ f.get('fstype', '없음') }} {% endfor %}
 
-  - id: disk.used_pct
-    name: disk free (사용 %)
+  - id: disk.free_pct
+    name: disk free (남은 %)
     kind: C
     value: |-
-      {% for m in ['/'] + precheck_data_mounts %}{% set f = ansible_facts.mounts | default([]) | selectattr('mount', 'eq', m) | first | default({}) %}{{ m }}={{ ((1 - f.get('size_available', 0) / f.get('size_total', 1)) * 100) | round | int }} {% endfor %}
+      {% for m in ['/'] + precheck_data_mounts %}{% set f = ansible_facts.mounts | default([]) | selectattr('mount', 'eq', m) | first | default({}) %}{{ m }}={{ (f.get('size_available', 0) / f.get('size_total', 1) * 100) | round | int }} {% endfor %}
 
   - id: disk.nvme.critical_warning
     name: critical_warning
@@ -105,7 +130,7 @@ precheck_disk_items:
     kind: A
     sym: true
     cmd: |-
-      for d in /sys/class/nvme/nvme*; do [ -e "$d/model" ] || continue; printf "%s=%s/%s " "${d##*/}" "$(xargs < "$d/model" | tr ' ' '_')" "$(xargs < "$d/firmware_rev")"; done | grep . || echo nvme없음
+      for d in /sys/class/nvme/nvme*; do [ -e "$d/model" ] || continue; printf "%s=%s/%s " "${d##*/}" "$(xargs < "$d/model" | tr ' ' '_')" "$(xargs < "$d/firmware_rev")"; done | grep . || { grep -qsE 'megaraid|mpt3sas|mpi3mr|smartpqi|aacraid' /sys/class/scsi_host/host*/proc_name && echo "@NA 디스크가 RAID 컨트롤러 뒤에 있음 (disk.raid.pd 항목을 본다)" || echo nvme없음; }
 
   - id: disk.scheduler
     name: scheduler
@@ -155,17 +180,73 @@ precheck_disk_items:
     cmd: |-
       cat /sys/class/scsi_host/host*/proc_name 2>/dev/null | sort | uniq -c | awk '{printf "%s=%s ", $2, $1}' | grep .
 
+  # 하드웨어 RAID 뒤의 디스크. OS 에는 가상 디스크만 보이므로 컨트롤러에 묻는다 (storcli 의 JSON 출력).
+  - id: disk.raid.vd
+    name: raid 가상 디스크 (컨트롤러/VD=레벨/상태/용량)
+    kind: B
+    sym: true
+    na: 가상 디스크 없음 또는 컨트롤러 응답 없음
+    cmd: |-
+      {{ _storcli }} "$s" /call/vall show J 2>/dev/null | python3 -c '
+      import json, sys
+      out = []
+      for c in json.load(sys.stdin).get("Controllers", []):
+          cid = (c.get("Command Status") or {}).get("Controller", "?")
+          for v in (c.get("Response Data") or {}).get("Virtual Drives", []) or []:
+              out.append("c%s/v%s=%s/%s/%s" % (cid, str(v.get("DG/VD", "")).split("/")[-1], v.get("TYPE"), v.get("State"), str(v.get("Size", "")).replace(" ", "")))
+      print(" ".join(out))' | grep .
+
+  - id: disk.raid.pd
+    name: raid 물리 드라이브 (컨트롤러=수량x종류:용량:상태)
+    kind: B
+    sym: true
+    na: 드라이브 없음 또는 컨트롤러 응답 없음
+    cmd: |-
+      {{ _storcli }} "$s" /call/eall/sall show J 2>/dev/null | python3 -c '
+      import collections, json, sys
+      out = []
+      for c in json.load(sys.stdin).get("Controllers", []):
+          cid = (c.get("Command Status") or {}).get("Controller", "?")
+          pds = (c.get("Response Data") or {}).get("Drive Information", []) or []
+          k = collections.Counter("%s-%s:%s:%s" % (p.get("Intf"), p.get("Med"), str(p.get("Size", "")).replace(" ", ""), p.get("State")) for p in pds)
+          out += ["c%s=%dx%s" % (cid, n, key) for key, n in sorted(k.items())]
+      print(" ".join(out))' | grep .
+
+  - id: disk.raid.health
+    name: raid 드라이브 상태 (수, 미디어 오류 합, 고장 예측 합, SMART 경고 수, 온도)
+    kind: C
+    na: 드라이브 없음 또는 컨트롤러 응답 없음
+    cmd: |-
+      {{ _storcli }} "$s" /call/eall/sall show all J 2>/dev/null | python3 -c '
+      import json, sys
+      a = {"n": 0, "me": 0, "pf": 0, "al": 0, "t": []}
+      def walk(x):
+          if isinstance(x, dict):
+              if "Media Error Count" in x:
+                  a["n"] += 1
+                  a["me"] += int(x.get("Media Error Count") or 0)
+                  a["pf"] += int(x.get("Predictive Failure Count") or 0)
+                  a["al"] += 0 if str(x.get("S.M.A.R.T alert flagged by drive", "No")).strip().lower() == "no" else 1
+                  a["t"].append(str(x.get("Drive Temperature", "")).strip().split("C")[0])
+              for v in x.values():
+                  walk(v)
+          elif isinstance(x, list):
+              for v in x:
+                  walk(v)
+      walk(json.load(sys.stdin))
+      if a["n"]:
+          print("drives=%d media_err=%d pred_fail=%d smart_alert=%d temp=%s" % (a["n"], a["me"], a["pf"], a["al"], ",".join(a["t"])))' | grep .
+
   - id: disk.raid_fw
     name: raid fw (storcli)
     kind: A
     sym: true
-    need: storcli
     na: 컨트롤러 응답 없음
     cmd: |-
-      storcli /c0 show | awk -F' = ' '/^FW Version/{print $2}' | grep .
+      {{ _storcli }} "$s" /call show | awk -F' = ' '$1=="Controller"{c=$2} $1=="FW Version"{printf "c%s=%s ", c, $2}' | grep .
 
-  - id: disk.await_util
-    name: await ms / io utilization % (1초)
+  - id: disk.await_ms
+    name: await ms (1초)
     kind: C
     cmd: |-
       python3 - <<'PY'
@@ -179,7 +260,25 @@ precheck_disk_items:
               out[f[2]] = (int(f[3]) + int(f[7]), int(f[6]) + int(f[10]), int(f[12]))
           return out
       a = snap(); time.sleep(1); b = snap()
-      print(' '.join('%s=%.1fms/%.0f%%' % (d, (b[d][1] - a[d][1]) / max(b[d][0] - a[d][0], 1), (b[d][2] - a[d][2]) / 10) for d in sorted(b) if d in a))
+      print(' '.join('%s=%.1f' % (d, (b[d][1] - a[d][1]) / max(b[d][0] - a[d][0], 1)) for d in sorted(b) if d in a))
+      PY
+
+  - id: disk.io_util
+    name: 디스크 io utilization % (1초)
+    kind: C
+    cmd: |-
+      python3 - <<'PY'
+      import time
+      def snap():
+          out = {}
+          for line in open('/proc/diskstats'):
+              f = line.split()
+              if f[2].startswith(('loop', 'dm-', 'sr', 'zram')) or f[2][-1].isdigit() and not f[2].startswith('nvme'):
+                  continue
+              out[f[2]] = int(f[12])
+          return out
+      a = snap(); time.sleep(1); b = snap()
+      print(' '.join('%s=%.0f' % (d, (b[d] - a[d]) / 10) for d in sorted(b) if d in a))
       PY
 
   - id: disk.mount_opts

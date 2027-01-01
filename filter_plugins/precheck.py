@@ -210,6 +210,49 @@ def precheck_csv_wide(all_results):
     return buf.getvalue()
 
 
+def _sheet_ids(columns):
+    return [i for c in columns or [] for i in c.get("ids", []) if not i.startswith("@")]
+
+
+def precheck_order(all_results, columns):
+    """노드마다 결과를 시트 열 순서로 다시 줄 세운다. 시트에 없는 항목은 원래 순서로 뒤에 붙는다."""
+    pos = {i: n for n, i in enumerate(_sheet_ids(columns))}
+    return {h: sorted(rs, key=lambda r: pos.get(r["id"], len(pos))) for h, rs in all_results.items()}
+
+
+def precheck_csv_sheet(all_results, cross, host_group, columns):
+    """점검 시트와 같은 열 이름, 같은 순서. 노드 한 대가 한 줄. 시트에 없는 항목은 id 를 열 이름으로 뒤에 붙인다."""
+    columns = columns or []
+    known = set(_sheet_ids(columns))
+    extra = []
+    for h in sorted(all_results):
+        for r in all_results[h]:
+            if r["id"] not in known and r["id"] not in extra:
+                extra.append(r["id"])
+    sym = {(r.get("host"), r["id"]): r["actual"] for r in cross or []}
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([c["name"] for c in columns] + extra)
+    for h in sorted(all_results):
+        row = {r["id"]: (r["actual"] if r["status"] != "FAIL" else "FAIL: " + r["actual"]) for r in all_results[h]}
+        line = []
+        for c in columns:
+            ids = c.get("ids", [])
+            tails = [i.rsplit(".", 1)[-1] for i in ids]
+            label = {i: (i.rsplit(".", 1)[-1] if tails.count(i.rsplit(".", 1)[-1]) == 1 else ".".join(i.split(".")[-2:])) for i in ids}
+            parts = []
+            for i in ids:
+                if i == "@host":
+                    parts.append(h)
+                elif i.startswith("@sym:"):
+                    parts.append(sym.get(("(" + str(host_group.get(h)) + ")", "sym." + i[5:]), "(비교할 노드 없음)"))
+                elif i in row:
+                    parts.append(("%s=%s" % (label[i], row[i])) if len(ids) > 1 and i.startswith("os.sysctl.") else row[i])
+            line.append(" / ".join(parts))
+        w.writerow(line + [row.get(i, "") for i in extra])
+    return buf.getvalue()
+
+
 def precheck_sysctl_items(keys):
     return [{"id": "os.sysctl." + k, "name": k, "kind": "B", "cmd": "sysctl -n " + k, "na": "키 없음 (모듈이 안 올라와 있을 수 있음)"} for k in keys]
 
@@ -240,5 +283,6 @@ class FilterModule(object):
             "precheck_cross": precheck_cross, "precheck_csv_long": precheck_csv_long,
             "precheck_csv_wide": precheck_csv_wide, "precheck_fail_lines": precheck_fail_lines,
             "precheck_show_lines": precheck_show_lines,
+            "precheck_order": precheck_order, "precheck_csv_sheet": precheck_csv_sheet,
             "precheck_sysctl_items": precheck_sysctl_items, "precheck_sysctl_expect": precheck_sysctl_expect,
         }
