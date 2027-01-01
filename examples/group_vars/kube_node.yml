@@ -8,5 +8,5 @@
 precheck_expect_group:
   cpu.total: {ge: 16}
   mem.total_gb: {ge: 60}
-  disk.fs: {all_eq: xfs}
+  # disk.fs 는 /boot/efi(vfat) 까지 전부 나오므로 all_eq 로 판정하지 않는다
   disk.data_size_kinds: {eq: 1}

@@ -4,7 +4,8 @@
 - name: 디스크 이름 찾기 (auto 인 것만)
   ansible.builtin.shell: |
     os=$(lsblk -lsno NAME,TYPE "$(findmnt -no SOURCE /)" 2>/dev/null | awk '$2=="disk"{print $1}' | sort -u | paste -sd' ')
-    all=$(lsblk -dnro NAME,TYPE | awk '$2=="disk"{print $1}' | grep -vE '^(zram|loop|sr|fd)' | paste -sd' ')
+    # 크기가 0 인 것(빈 카드 리더, BMC 가상 매체)과 떼는 장치(USB)는 디스크로 세지 않는다
+    all=$(lsblk -dnbro NAME,TYPE,SIZE,RM | awk '$2=="disk" && $3>0 && $4==0{print $1}' | grep -vE '^(zram|loop|sr|fd)' | paste -sd' ')
     data=$(for d in $all; do case " $os " in *" $d "*) ;; *) echo "$d" ;; esac; done | paste -sd' ')
     mnt=$(for d in $data; do lsblk -lno MOUNTPOINT "/dev/$d"; done | grep '^/' | sort -u | paste -sd' ')
     echo "os=$os"; echo "data=$data"; echo "mnt=$mnt"
@@ -24,6 +25,7 @@
     _mnt: "{{ (_o | regex_search('^mnt=(.*)$', '\\1', multiline=True) | default([''], true) | first).split() }}"
   ansible.builtin.set_fact:
     precheck_os_disk: "{{ (_os | first | default('')) if (precheck_os_disk | default('auto')) == 'auto' else precheck_os_disk }}"
+    precheck_os_disks: "{{ _os if (precheck_os_disk | default('auto')) == 'auto' else ([precheck_os_disk] if precheck_os_disk is string else precheck_os_disk) }}"
     precheck_data_disks: "{{ _data if (precheck_data_disks | default('auto')) == 'auto' else precheck_data_disks }}"
     precheck_data_mounts: "{{ _mnt if (precheck_data_mounts | default('auto')) == 'auto' else precheck_data_mounts }}"
 
