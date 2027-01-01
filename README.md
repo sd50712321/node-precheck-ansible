@@ -296,6 +296,8 @@ ansible-playbook precheck.yml --limit wk1 -e precheck_batch=false -e precheck_on
 | `net.vlan`, `mem.errors`, `mem.dimm`, `cpu.governor`, `cpu.tuned` | 해당 장치나 도구가 없다 |
 
 - 아직 없는 것: BMC 를 노드 밖에서(Redfish) 읽는 role, 하드웨어 RAID 구성(제조사 도구마다 다르다), 스위치 쪽 LACP 상태, 커널 인자나 tuned 같은 나머지 설정의 적용 role.
+- `disk.raid.*` (하드웨어 RAID 뒤의 드라이브: 가상 디스크, 물리 드라이브, 상태)는 실제 컨트롤러에서 돌려 보지 않았다. storcli 의 JSON 출력 모양을 기억에 기대어 쓴 견본으로만 파싱을 확인했다. 실제 출력과 키 이름이 다르면 값이 비어 NA 가 된다.
+- 디스크가 RAID 컨트롤러 뒤에 있으면 `disk.nvme.*` 는 읽지 못하고 그 이유를 NA 로 낸다. NVMe 고유 값(수명 %, 예비 공간, 기록량)은 storcli 로는 나오지 않아 아직 비어 있다.
 - AWX 에서는 돌려 보지 않았다. 7절은 설계다.
 - `prepare.yml` 은 `--check` 로만 돌렸다. 실제로 깔아 보지는 않았다. `lldpd` 를 켜는 갈래와 `precheck_tools_extra` 는 돌려 보지 않았다.
 - `remediate.yml` 은 `--check --diff` 로만 돌렸다. 실제로 값을 넣어 보지는 않았다. check 모드에서 `modprobe` 는 커널에 없는 모듈을 만나면 실패로 끝난다 (없는 것을 알려 주는 것이라 그대로 둔다).

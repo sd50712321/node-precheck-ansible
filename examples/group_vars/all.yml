@@ -30,7 +30,7 @@ precheck_expect:
   os.pkgs_missing: {eq: 없음}
   base.kernel: {regex: "^6\\."}
   disk.fstab_devname: {eq: 0}
-  disk.used_pct: {all_le: 80}
+  disk.free_pct: {all_ge: 30}
   net.private.mtu: {eq: 1500}
   net.ports_taken: {eq: ""}
   net.path_mtu: {regex: "^0/"}
