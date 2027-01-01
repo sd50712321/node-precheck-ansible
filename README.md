@@ -122,7 +122,7 @@ ansible-playbook precheck.yml -e precheck_fail_on_fail=false
 - 노드 간 대칭성은 같은 역할끼리 비교한다. 노드가 여러 그룹에 속하면 `precheck_group_order`(기본 `kube_control_plane`, `kube_node`, `etcd`) 순서에서 먼저 맞는 그룹으로 묶는다. 그룹 이름이 다르면 이 목록을 바꾼다.
 - `precheck_expect_group` 을 부모 그룹(`k8s_cluster`)과 자식 그룹(`kube_node`) 양쪽에 적으면 자식 것만 남는다. 공통은 `all.yml` 의 `precheck_expect`, 역할별은 자식 그룹의 `precheck_expect_group` 에 적는다.
 - `group_vars/all.yml` 은 비어 있다. 그래서 처음 돌리면 전 항목이 기록(INFO)만 되고, `remediate.yml` 은 아무것도 바꾸지 않는다. 기대값은 `examples/group_vars/` 를 보고 채운다.
-- 디스크 이름(`precheck_os_disk`, `precheck_data_disks`, `precheck_data_mounts`)은 적지 않으면 노드마다 직접 찾는다: `/` 를 받치는 디스크가 OS 디스크, 나머지가 데이터 디스크다. 무엇으로 봤는지는 `disk.layout` 항목에 적힌다. `sda`, `sdb` 같은 이름은 노드마다 다를 수 있으니 되도록 적지 않는다.
+- 디스크 이름(`precheck_os_disk`, `precheck_data_disks`, `precheck_data_mounts`)은 적지 않으면 노드마다 직접 찾는다: `/` 를 받치는 디스크가 OS 디스크, 나머지가 데이터 디스크다. 무엇으로 봤는지는 `disk.layout` 항목에 적힌다. 디스크 항목은 한 디스크만 보지 않는다: 용량·종류·스케줄러·파티션 표·by-path 는 디스크 전부를, 파일시스템·남은 공간·마운트 옵션은 실제 파일시스템 전부를 적는다. 노드의 디스크 전체는 `disk.all` 에 있다. `sda`, `sdb` 같은 이름은 노드마다 다를 수 있으니 되도록 적지 않는다.
 - 하드웨어 RAID 뒤의 디스크는 OS 에 가상 디스크 하나로 보인다. 용량은 2진 단위로 나오고 (예: 1TB 는 약 931GB 로), 실제 드라이브 개수는 보이지 않는다.
 - 점검은 `become: true` 로 돈다. 접속 계정이 sudo 를 쓸 수 있어야 한다.
 - 환경이 여럿이면 인벤토리 파일을 나누고 `-i` 로 고른다. 환경마다 값이 다르면 그 환경의 그룹을 인벤토리에 만들고 `group_vars/<그룹>.yml` 에 적는다.

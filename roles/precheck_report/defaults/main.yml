@@ -67,7 +67,7 @@ precheck_sheet_columns:
   - {name: "xfs max_retries", ids: ["disk.xfs_max_retries"]}
   - {name: "partition scheme", ids: ["disk.partition_scheme"]}
   - {name: "partition 잔존", ids: ["disk.leftover"]}
-  - {name: "fstab uuid", ids: ["disk.fstab_devname"]}
+  - {name: "fstab uuid", ids: ["disk.fstab_devname", "disk.fstab_uuid_missing"]}
   - {name: "raid fw", ids: ["disk.raid_fw"]}
   - {name: "raid/hba model", ids: ["disk.hba_model"]}
   - {name: "data_units_written", ids: ["disk.nvme.data_units_written"]}

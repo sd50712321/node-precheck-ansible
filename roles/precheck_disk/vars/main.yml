@@ -6,6 +6,9 @@ _dd: |-
   {{ precheck_data_disks | join(' ') }}
 _dm: |-
   {{ precheck_data_mounts | join(' ') }}
+# OS 디스크 전부 + 데이터 디스크. 한 디스크만 보지 않고 노드의 디스크를 다 본다.
+_ad: |-
+  {{ (precheck_os_disks + precheck_data_disks) | unique | join(' ') }}
 # storcli 를 찾는 앞부분. rpm 은 /opt/MegaRAID/storcli/storcli64 에 깔리고 PATH 에는 안 들어간다.
 _storcli: |-
   s=$(command -v storcli || command -v storcli64 || ls /opt/MegaRAID/storcli/storcli64 /opt/MegaRAID/storcli/storcli 2>/dev/null | head -1); [ -n "$s" ] || { echo "@NA 도구 없음: storcli (PATH 와 /opt/MegaRAID/storcli 에 없음)"; exit 0; };
@@ -16,15 +19,21 @@ precheck_disk_items:
     name: 디스크 구분 (이 실행이 본 OS 디스크, 데이터 디스크, 데이터 마운트)
     kind: A
     value: |-
-      os={{ precheck_os_disk }} data={{ precheck_data_disks | join(',') or '없음' }} mnt={{ precheck_data_mounts | join(',') or '없음' }}
+      os={{ precheck_os_disks | join(',') or '없음' }} data={{ precheck_data_disks | join(',') or '없음' }} mnt={{ precheck_data_mounts | join(',') or '없음' }}
+
+  - id: disk.all
+    name: 디스크 전체 (이름=용량/연결/모델. lsblk 가 보는 그대로)
+    kind: A
+    cmd: |-
+      lsblk -dnPo NAME,SIZE,TRAN,TYPE,MODEL | sed -nE 's/^NAME="([^"]*)" SIZE="([^"]*)" TRAN="([^"]*)" TYPE="disk" MODEL="([^"]*)".*/\1=\2\/\3\/\4/p' | grep -vE '^(zram|loop|sr|fd)' | sed 's/\/\//\/?\//; s/ *$//; s/ /_/g' | paste -sd' ' | grep .
 
   - id: disk.os_size
-    name: OS disk 용량 (10진 단위. 스펙 표기와 같다)
+    name: OS disk 용량 (10진 단위. OS 디스크가 여럿이고 크기가 다르면 이름=용량 으로 적는다)
     kind: B
     sym: true
     na: OS 디스크를 찾지 못함 (precheck_os_disk 확인)
     value: |-
-      {% set f = (ansible_facts.devices | default({})).get(precheck_os_disk, {}) %}{% set b = (f.get('sectors', 0) | int) * (f.get('sectorsize', 512) | int) %}{{ ('%.2fTB' | format(b / 1e12)) if b >= 1e12 else ('%dGB' | format((b / 1e9) | round | int)) if b > 0 else '' }}
+      {% set ns = namespace(o=[]) %}{% for d in precheck_os_disks %}{% set f = (ansible_facts.devices | default({})).get(d, {}) %}{% set b = (f.get('sectors', 0) | int) * (f.get('sectorsize', 512) | int) %}{% set s = ('%.2fTB' | format(b / 1e12)) if b >= 1e12 else ('%dGB' | format((b / 1e9) | round | int)) if b > 0 else '?' %}{% set ns.o = ns.o + [[d, s]] %}{% endfor %}{% set u = ns.o | map('last') | unique | list %}{{ (u | first | default('')) if u | length <= 1 else (ns.o | map('join', '=') | join(' ')) }}
 
   - id: disk.os_count
     name: OS disk 수량 (/ 를 받치는 디스크 수)
@@ -34,12 +43,12 @@ precheck_disk_items:
       lsblk -lsno NAME,TYPE "$(findmnt -no SOURCE /)" | awk '$2=="disk"' | wc -l
 
   - id: disk.os_type
-    name: OS disk type (OS 가 보는 종류. RAID 컨트롤러 뒤의 실제 드라이브 종류는 disk.raid.pd)
+    name: OS disk type (연결/종류/모델. OS 가 보는 값이다. RAID 컨트롤러 뒤의 실제 드라이브는 disk.raid.pd)
     kind: A
     sym: true
-    na: 디스크 없음 (precheck_os_disk 확인)
-    value: |-
-      {% set f = (ansible_facts.devices | default({})).get(precheck_os_disk, {}) %}{{ (('nvme' if precheck_os_disk.startswith('nvme') else 'ssd' if f.get('rotational') == '0' else 'hdd') ~ ' ' ~ (f.get('model') or '')) | trim if f else '' }}
+    na: OS 디스크를 찾지 못함 (precheck_os_disk 확인)
+    cmd: |-
+      for d in {{ precheck_os_disks | join(" ") }}; do [ -b "/dev/$d" ] || continue; printf "%s=%s " "$d" "$(lsblk -dnPo TRAN,ROTA,MODEL "/dev/$d" | sed -E 's/TRAN="([^"]*)" ROTA="([^"]*)" MODEL="([^"]*)".*/\1\/\2\/\3/; s/\/0\//\/ssd\//; s/\/1\//\/hdd\//; s/^\//?\//; s/ *$//; s/ /_/g')"; done | grep .
 
   - id: disk.os_raid
     name: OS disk raid (소프트웨어 RAID. 하드웨어 RAID 레벨은 disk.raid.vd)
@@ -69,25 +78,24 @@ precheck_disk_items:
       {{ precheck_data_disks | length }}
 
   - id: disk.data_type
-    name: data disk type
+    name: data disk type (연결/종류/모델)
     kind: A
     sym: true
     na: 데이터 디스크 없음
-    value: |-
-      {% for d in precheck_data_disks %}{% set f = (ansible_facts.devices | default({})).get(d, {}) %}{{ d }}={{ 'ssd' if f.get('rotational') == '0' else 'hdd' }} {% endfor %}
+    cmd: |-
+      for d in {{ _dd }}; do [ -b "/dev/$d" ] || continue; printf "%s=%s " "$d" "$(lsblk -dnPo TRAN,ROTA,MODEL "/dev/$d" | sed -E 's/TRAN="([^"]*)" ROTA="([^"]*)" MODEL="([^"]*)".*/\1\/\2\/\3/; s/\/0\//\/ssd\//; s/\/1\//\/hdd\//; s/^\//?\//; s/ *$//; s/ /_/g')"; done | grep .
 
   - id: disk.fs
-    name: filesystem
+    name: filesystem (실제 파일시스템 전부. 마운트=종류)
     kind: B
-    na: 데이터 디스크에 마운트된 것 없음
     value: |-
-      {% for m in precheck_data_mounts %}{% set f = ansible_facts.mounts | default([]) | selectattr('mount', 'eq', m) | first | default({}) %}{{ m }}={{ f.get('fstype', '없음') }} {% endfor %}
+      {% set seen = [] %}{% for f in ansible_facts.mounts | default([]) | selectattr('fstype', 'in', ['xfs', 'ext4', 'ext3', 'ext2', 'btrfs', 'vfat']) | sort(attribute='mount') %}{% if f.mount not in seen %}{{ seen.append(f.mount) or '' }}{{ f.mount }}={{ f.fstype }} {% endif %}{% endfor %}
 
   - id: disk.free_pct
-    name: disk free (남은 %)
+    name: disk free (남은 %. 실제 파일시스템 전부)
     kind: C
     value: |-
-      {% for m in ['/'] + precheck_data_mounts %}{% set f = ansible_facts.mounts | default([]) | selectattr('mount', 'eq', m) | first | default({}) %}{{ m }}={{ (f.get('size_available', 0) / f.get('size_total', 1) * 100) | round | int }} {% endfor %}
+      {% set seen = [] %}{% for f in ansible_facts.mounts | default([]) | selectattr('fstype', 'in', ['xfs', 'ext4', 'ext3', 'ext2', 'btrfs', 'vfat']) | sort(attribute='mount') %}{% if f.mount not in seen %}{{ seen.append(f.mount) or '' }}{{ f.mount }}={{ (f.get('size_available', 0) / (f.get('size_total', 0) or 1) * 100) | round | int }} {% endif %}{% endfor %}
 
   - id: disk.nvme.critical_warning
     name: critical_warning
@@ -133,10 +141,10 @@ precheck_disk_items:
       for d in /sys/class/nvme/nvme*; do [ -e "$d/model" ] || continue; printf "%s=%s/%s " "${d##*/}" "$(xargs < "$d/model" | tr ' ' '_')" "$(xargs < "$d/firmware_rev")"; done | grep . || { grep -qsE 'megaraid|mpt3sas|mpi3mr|smartpqi|aacraid' /sys/class/scsi_host/host*/proc_name && echo "@NA 디스크가 RAID 컨트롤러 뒤에 있음 (disk.raid.pd 항목을 본다)" || echo nvme없음; }
 
   - id: disk.scheduler
-    name: scheduler
+    name: scheduler (디스크 전부)
     kind: B
-    value: |-
-      {% for d in [precheck_os_disk] + precheck_data_disks %}{% set f = (ansible_facts.devices | default({})).get(d, {}) %}{{ d }}={{ f.get('scheduler_mode', '') or 'none' }} {% endfor %}
+    cmd: |-
+      for d in {{ _ad }}; do f="/sys/block/$d/queue/scheduler"; [ -r "$f" ] || continue; printf "%s=%s " "$d" "$(sed -E 's/.*\[([^]]+)\].*/\1/' "$f")"; done | grep .
 
   - id: disk.xfs_max_retries
     name: xfs max_retries (EIO)
@@ -145,12 +153,12 @@ precheck_disk_items:
       for f in /sys/fs/xfs/*/error/metadata/EIO/max_retries; do [ -e "$f" ] || continue; d="${f#/sys/fs/xfs/}"; printf "%s=%s " "${d%%/*}" "$(cat "$f")"; done | grep . || echo xfs없음
 
   - id: disk.partition_scheme
-    name: partition scheme
+    name: partition scheme (디스크 전부. 파티션 표가 없으면 없음)
     kind: B
     sym: true
-    na: OS 디스크를 찾지 못함 (precheck_os_disk 확인)
+    na: 디스크를 찾지 못함
     cmd: |-
-      lsblk -dn -o PTTYPE "/dev/{{ precheck_os_disk }}" | grep .
+      for d in {{ _ad }}; do [ -b "/dev/$d" ] || continue; printf "%s=%s " "$d" "$(lsblk -dn -o PTTYPE "/dev/$d" | grep . || echo 없음)"; done | grep .
 
   - id: disk.leftover
     name: partition 잔존 (파티션 수/서명 수)
@@ -163,7 +171,14 @@ precheck_disk_items:
     name: fstab uuid (장치 이름으로 적힌 줄 수)
     kind: B
     cmd: |-
-      awk '$1 ~ /^\/dev\/(sd|vd|nvme|xvd)/ {n++} END{print n+0}' /etc/fstab
+      awk '$1 !~ /^#/ && $1 ~ /^\/dev\/(sd|vd|nvme|xvd|hd)/ {n++} END{print n+0}' /etc/fstab
+
+  - id: disk.fstab_uuid_missing
+    name: fstab uuid 대조 (fstab 에 적혔는데 blkid 에 없는 UUID 수)
+    kind: B
+    need: blkid
+    cmd: |-
+      n=0; for u in $(awk '$1 !~ /^#/ && $1 ~ /^UUID=/ {sub(/^UUID=/, "", $1); gsub(/"/, "", $1); print $1}' /etc/fstab); do blkid -U "$u" >/dev/null 2>&1 || n=$((n+1)); done; echo $n
 
   - id: disk.hba_model
     name: raid/hba model
@@ -250,12 +265,12 @@ precheck_disk_items:
     kind: C
     cmd: |-
       python3 - <<'PY'
-      import time
+      import os, time
       def snap():
           out = {}
           for line in open('/proc/diskstats'):
               f = line.split()
-              if f[2].startswith(('loop', 'dm-', 'sr', 'zram')) or f[2][-1].isdigit() and not f[2].startswith('nvme'):
+              if f[2].startswith(('loop', 'dm-', 'sr', 'zram', 'ram', 'fd')) or not os.path.isdir('/sys/block/' + f[2]):
                   continue
               out[f[2]] = (int(f[3]) + int(f[7]), int(f[6]) + int(f[10]), int(f[12]))
           return out
@@ -268,12 +283,12 @@ precheck_disk_items:
     kind: C
     cmd: |-
       python3 - <<'PY'
-      import time
+      import os, time
       def snap():
           out = {}
           for line in open('/proc/diskstats'):
               f = line.split()
-              if f[2].startswith(('loop', 'dm-', 'sr', 'zram')) or f[2][-1].isdigit() and not f[2].startswith('nvme'):
+              if f[2].startswith(('loop', 'dm-', 'sr', 'zram', 'ram', 'fd')) or not os.path.isdir('/sys/block/' + f[2]):
                   continue
               out[f[2]] = int(f[12])
           return out
@@ -282,17 +297,16 @@ precheck_disk_items:
       PY
 
   - id: disk.mount_opts
-    name: 마운트 옵션
+    name: 마운트 옵션 (실제 파일시스템 전부)
     kind: B
-    na: 데이터 디스크에 마운트된 것 없음
     value: |-
-      {% for m in precheck_data_mounts %}{% set f = ansible_facts.mounts | default([]) | selectattr('mount', 'eq', m) | first | default({}) %}{{ m }}={{ f.get('options', '없음') }} {% endfor %}
+      {% set seen = [] %}{% for f in ansible_facts.mounts | default([]) | selectattr('fstype', 'in', ['xfs', 'ext4', 'ext3', 'ext2', 'btrfs', 'vfat']) | sort(attribute='mount') %}{% if f.mount not in seen %}{{ seen.append(f.mount) or '' }}{{ f.mount }}={{ f.get('options', '') }} {% endif %}{% endfor %}
 
   - id: disk.by_path
-    name: by-path 존재
+    name: by-path 존재 (디스크 전부. 이름=링크 수)
     kind: B
     cmd: |-
-      for d in {{ precheck_os_disk }} {{ _dd }}; do printf "%s=%s " "$d" "$(ls -l /dev/disk/by-path 2>/dev/null | grep -c "/$d$")"; done
+      for d in {{ _ad }}; do printf "%s=%s " "$d" "$(ls -l /dev/disk/by-path 2>/dev/null | grep -c "/$d$")"; done | grep .
 
   - id: disk.data_size_kinds
     name: 드라이브 용량 균등성 (크기 종류 수)
